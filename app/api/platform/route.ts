@@ -28,7 +28,10 @@ export async function POST(req:NextRequest){try{
  let rows:unknown[]=[];
  if(action==='register-role'){
  const role=z.enum(['worker','employer']).parse(body.role);
- rows=await q`INSERT INTO profiles(id,email,name,role,phone) VALUES(${user.id},${user.email},${user.name},${role},'') ON CONFLICT(id) DO NOTHING RETURNING id`;
+ const name=text(2,100).parse(body.name),phone=z.string().regex(/^\+?[0-9]{8,15}$/).parse(body.phone);
+ const [photo]=await q`SELECT id FROM documents WHERE owner_id=${user.id} AND kind='photo' LIMIT 1`;
+ if(!photo)return out({error:'Цээж зургаа оруулна уу.'},400);
+ rows=await q`INSERT INTO profiles(id,email,name,role,phone) VALUES(${user.id},${user.email},${name},${role},${phone}) ON CONFLICT(id) DO NOTHING RETURNING id`;
  if(!rows.length&&p)return out({ok:true});
  }else if(action==='profile'){
  const v=z.object({name:text(2,100),role:z.enum(['worker','employer']),phone:z.string().regex(/^\+?[0-9]{8,15}$/),city:text(2,80),skills:text(0,300),bio:text(0,1000),bank:text(0,100),account:text(0,50),available:z.boolean()}).parse(body);
