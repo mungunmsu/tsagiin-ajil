@@ -23,6 +23,7 @@ export async function POST(req:NextRequest){try{
  const user=await session();if(!user)return out({error:'Эхлээд нэвтэрнэ үү.'},401);
  await ensureSchema();const q=sql();const [limit]=await q`INSERT INTO mutation_limits(key) VALUES(${user.id}) ON CONFLICT(key) DO UPDATE SET hits=CASE WHEN mutation_limits.window_start<now()-interval '1 minute' THEN 1 ELSE mutation_limits.hits+1 END,window_start=CASE WHEN mutation_limits.window_start<now()-interval '1 minute' THEN now() ELSE mutation_limits.window_start END RETURNING hits`;
  if(limit.hits>40)return out({error:'Түр хүлээгээд дахин оролдоно уу.'},429);
+ if(Number(req.headers.get('content-length')??0)>20000)return out({error:'Мэдээллийн хэмжээ хэтэрсэн.'},413);
  const body=await req.json();const action=text(1,40).parse(body.action);const admin=isAdmin(user);const [p]=await q`SELECT * FROM profiles WHERE id=${user.id}`;
  let rows:unknown[]=[];
  if(action==='profile'){
