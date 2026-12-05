@@ -26,7 +26,11 @@ export async function POST(req:NextRequest){try{
  if(Number(req.headers.get('content-length')??0)>20000)return out({error:'Мэдээллийн хэмжээ хэтэрсэн.'},413);
  const body=await req.json();const action=text(1,40).parse(body.action);const admin=isAdmin(user);const [p]=await q`SELECT * FROM profiles WHERE id=${user.id}`;
  let rows:unknown[]=[];
- if(action==='profile'){
+ if(action==='register-role'){
+ const role=z.enum(['worker','employer']).parse(body.role);
+ rows=await q`INSERT INTO profiles(id,email,name,role,phone) VALUES(${user.id},${user.email},${user.name},${role},'') ON CONFLICT(id) DO NOTHING RETURNING id`;
+ if(!rows.length&&p)return out({ok:true});
+ }else if(action==='profile'){
  const v=z.object({name:text(2,100),role:z.enum(['worker','employer']),phone:z.string().regex(/^\+?[0-9]{8,15}$/),city:text(2,80),skills:text(0,300),bio:text(0,1000),bank:text(0,100),account:text(0,50),available:z.boolean()}).parse(body);
  if(p&&p.role!==v.role)return out({error:'Бүртгэлийн төрлийг өөрчлөх боломжгүй.'},400);
  if(v.role==='worker'){
@@ -39,6 +43,7 @@ export async function POST(req:NextRequest){try{
  const available=z.boolean().parse(body.available);rows=await q`UPDATE profiles SET available=${available} WHERE id=${user.id} RETURNING id`;
  }else if(action==='job'){
  if(p?.role!=='employer')return out({error:'Ажил олгогчийн эрх шаардлагатай.'},403);
+ if(!p.phone)return out({error:'Эхлээд профайлын утасны дугаараа бөглөнө үү.'},400);
  const v=z.object({title:text(4,120),description:text(15,3000),category:z.enum(['Үйлчилгээ','Худалдаа','Хүргэлт','Оффис','Арга хэмжээ','Бусад']),location:text(3,200),starts_at:z.string().datetime({offset:true}),hours:z.number().int().min(1).max(24),pay:z.number().int().min(1000).max(10000000)}).parse(body);
  if(new Date(v.starts_at).getTime()<Date.now())return out({error:'Эхлэх цаг ирээдүйд байх ёстой.'},400);
  rows=await q`INSERT INTO jobs(id,employer_id,title,description,category,location,starts_at,hours,pay) VALUES(${crypto.randomUUID()},${user.id},${v.title},${v.description},${v.category},${v.location},${v.starts_at},${v.hours},${v.pay}) RETURNING id`;
