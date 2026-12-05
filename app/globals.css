@@ -6,3 +6,5 @@
 .registration-role{border:0;padding:0;margin:22px 0}.registration-role legend{font-size:14px;font-weight:700;margin-bottom:12px}.registration-role .role-pick{margin:0}.registration-role .role-pick button{font-size:14px;flex-direction:column;gap:8px}
 
 .signup-photo{display:flex;flex-direction:column;align-items:center;gap:8px;padding:20px;border:1px dashed #c6d5b8;border-radius:12px;background:#f8fbf2;margin-bottom:22px}.signup-photo>svg{color:#82a75a}.signup-photo span{font-size:12px;font-weight:400;color:#7c8b72}.signup-photo input[type=file]{font-size:12px;max-width:100%;padding:8px}
+
+.job-contact{display:flex;align-items:center;gap:8px;margin-top:18px;color:#526d42;font-size:14px;font-weight:700}.job-contact-detail{border:1px solid #dfe8d5;background:#f6faef;border-radius:11px;padding:18px;margin:20px 0}.job-contact-detail>span{display:flex;align-items:center;gap:9px;font-size:13px}.job-contact-detail>a{display:inline-block;margin-top:10px;font-size:23px;font-weight:800;letter-spacing:1px}.job-contact-detail>p{margin:10px 0 0;font-size:13px}

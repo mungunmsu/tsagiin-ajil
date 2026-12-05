@@ -8,6 +8,7 @@ function out(data:unknown,status=200){return NextResponse.json(data,{status,head
 export async function GET(){try{
  await ensureSchema();const q=sql(),user=await session(),admin=isAdmin(user);
  const [profile]=user?await q`SELECT * FROM profiles WHERE id=${user.id}`:[];
+ const [contact]=await q`SELECT value FROM app_settings WHERE key='contact_phone'`;
  const rawJobs=await q`SELECT j.*,p.name as company FROM jobs j JOIN profiles p ON p.id=j.employer_id ORDER BY j.created_at DESC LIMIT 100`;
  const jobs=rawJobs.map(j=>({...j,deposit_ref:admin||j.employer_id===user?.id?j.deposit_ref:undefined}));
  const [stats]=await q`SELECT (SELECT count(*)::int FROM jobs WHERE status='open') AS jobs,(SELECT count(*)::int FROM profiles WHERE role='worker' AND available AND verified) AS workers`;
@@ -16,7 +17,7 @@ export async function GET(){try{
  const assignments=user?await q`SELECT a.*,j.title,j.pay,j.employer_id,j.funding,p.name,e.name as company,CASE WHEN ${admin} THEN p.bank ELSE NULL END as bank,CASE WHEN ${admin} THEN p.account ELSE NULL END as account FROM assignments a JOIN jobs j ON j.id=a.job_id JOIN profiles p ON p.id=a.worker_id JOIN profiles e ON e.id=j.employer_id WHERE a.worker_id=${user.id} OR j.employer_id=${user.id} OR ${admin} ORDER BY a.created_at DESC LIMIT 200`:[];
  const profiles=admin?await q`SELECT * FROM profiles ORDER BY created_at DESC LIMIT 200`:[];
  const documents=user?await q`SELECT id,owner_id,kind FROM documents WHERE owner_id=${user.id} OR ${admin} ORDER BY created_at DESC`:[];
- return out({user:user?{id:user.id,name:user.name,email:user.email,emailVerified:user.emailVerified}:null,admin,profile:profile??null,jobs,workers,applications,assignments,profiles,documents,stats,paymentDetails:profile?.role==='employer'||admin?process.env.PAYMENT_DETAILS??'': ''});
+ return out({user:user?{id:user.id,name:user.name,email:user.email,emailVerified:user.emailVerified}:null,admin,profile:profile??null,jobs,workers,applications,assignments,profiles,documents,stats,contactPhone:contact?.value??'',paymentDetails:profile?.role==='employer'||admin?process.env.PAYMENT_DETAILS??'': ''});
  }catch(e){console.error('platform read failed',e instanceof Error?`${e.name}: ${e.message.replace(/postgres(?:ql)?:\/\/[^\s]+/g,'[database]').slice(0,600)}`:'unknown');return out({error:'Мэдээлэл ачаалж чадсангүй. Дахин оролдоно уу.'},503);}}
 export async function POST(req:NextRequest){try{
  if(req.headers.get('origin')!==new URL(req.url).origin) return out({error:'Хүсэлтийн эх үүсвэр буруу.'},403);
@@ -26,7 +27,11 @@ export async function POST(req:NextRequest){try{
  if(Number(req.headers.get('content-length')??0)>20000)return out({error:'Мэдээллийн хэмжээ хэтэрсэн.'},413);
  const body=await req.json();const action=text(1,40).parse(body.action);const admin=isAdmin(user);const [p]=await q`SELECT * FROM profiles WHERE id=${user.id}`;
  let rows:unknown[]=[];
- if(action==='register-role'){
+ if(action==='contact-settings'){
+ if(!admin)return out({error:'Зөвхөн захирлын эрхээр дугаар тохируулна.'},403);
+ const phone=z.string().trim().transform(v=>v.replace(/[\s()-]/g,'')).pipe(z.string().regex(/^\+?[0-9]{8,15}$/)).parse(body.phone);
+ rows=await q`INSERT INTO app_settings(key,value,updated_by) VALUES('contact_phone',${phone},${user.id}) ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_by=excluded.updated_by,updated_at=now() RETURNING key`;
+ }else if(action==='register-role'){
  const role=z.enum(['worker','employer']).parse(body.role);
  const name=text(2,100).parse(body.name),phone=z.string().regex(/^\+?[0-9]{8,15}$/).parse(body.phone);
  const [photo]=await q`SELECT id FROM documents WHERE owner_id=${user.id} AND kind='photo' LIMIT 1`;
