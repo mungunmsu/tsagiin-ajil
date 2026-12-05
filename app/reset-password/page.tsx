@@ -1,0 +1,5 @@
+'use client';
+import {useState,FormEvent} from 'react';
+import Link from 'next/link';
+import {authClient} from '@/lib/auth-client';
+export default function Reset(){const [message,setMessage]=useState(''),[busy,setBusy]=useState(false);async function submit(e:FormEvent<HTMLFormElement>){e.preventDefault();setBusy(true);try{const token=new URLSearchParams(window.location.search).get('token');if(!token)throw new Error('Холбоос хүчингүй. Шинээр сэргээх хүсэлт илгээнэ үү.');const r=await authClient.resetPassword({newPassword:String(new FormData(e.currentTarget).get('password')),token});if(r.error)throw new Error(r.error.message);setMessage('Нууц үг шинэчлэгдлээ. Одоо нэвтэрнэ үү.');}catch(e){setMessage(e instanceof Error?e.message:'Алдаа гарлаа.');}finally{setBusy(false);}}return <main className="auth-page"><h1>Шинэ нууц үг</h1><form onSubmit={submit}><label>Нууц үг<input name="password" type="password" autoComplete="new-password" required minLength={8}/></label><button disabled={busy}>Хадгалах</button></form><p role="status">{message}</p><Link href="/login">Нэвтрэх</Link></main>}
