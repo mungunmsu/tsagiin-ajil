@@ -17,7 +17,7 @@ export async function GET(){try{
  const profiles=admin?await q`SELECT * FROM profiles ORDER BY created_at DESC LIMIT 200`:[];
  const documents=user?await q`SELECT id,owner_id,kind FROM documents WHERE owner_id=${user.id} OR ${admin} ORDER BY created_at DESC`:[];
  return out({user:user?{id:user.id,name:user.name,email:user.email,emailVerified:user.emailVerified}:null,admin,profile:profile??null,jobs,workers,applications,assignments,profiles,documents,stats,paymentDetails:profile?.role==='employer'||admin?process.env.PAYMENT_DETAILS??'': ''});
- }catch(e){console.error('platform read failed',e instanceof Error?e.name:'unknown');return out({error:'Мэдээлэл ачаалж чадсангүй. Дахин оролдоно уу.'},503);}}
+ }catch(e){console.error('platform read failed',e instanceof Error?`${e.name}: ${e.message.replace(/postgres(?:ql)?:\/\/[^\s]+/g,'[database]').slice(0,600)}`:'unknown');return out({error:'Мэдээлэл ачаалж чадсангүй. Дахин оролдоно уу.'},503);}}
 export async function POST(req:NextRequest){try{
  if(req.headers.get('origin')!==new URL(req.url).origin) return out({error:'Хүсэлтийн эх үүсвэр буруу.'},403);
  const user=await session();if(!user)return out({error:'Эхлээд нэвтэрнэ үү.'},401);
