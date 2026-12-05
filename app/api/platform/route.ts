@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
+import {jobCategories,weekDays} from '@/lib/categories';
+import {chooseWorker,finishWork,reviewWork,recordPayout} from '@/lib/workflow-queries.mjs';
 import {ensureSchema,sql,session,isAdmin} from '@/lib/db';
 export const dynamic='force-dynamic';
 const text=(min=1,max=200)=>z.string().trim().min(min).max(max);
@@ -11,10 +13,10 @@ export async function GET(){try{
  const [contact]=await q`SELECT value FROM app_settings WHERE key='contact_phone'`;
  const rawJobs=await q`SELECT j.*,p.name as company FROM jobs j JOIN profiles p ON p.id=j.employer_id ORDER BY j.created_at DESC LIMIT 100`;
  const jobs=rawJobs.map(j=>({...j,deposit_ref:admin||j.employer_id===user?.id?j.deposit_ref:undefined}));
- const [stats]=await q`SELECT (SELECT count(*)::int FROM jobs WHERE status='open') AS jobs,(SELECT count(*)::int FROM profiles WHERE role='worker' AND available AND verified) AS workers`;
- const workers=(profile?.role==='employer'||admin)?await q`SELECT p.id,p.name,p.city,p.skills,p.bio,p.available,p.verified,(SELECT id FROM documents WHERE owner_id=p.id AND kind='photo' ORDER BY created_at DESC LIMIT 1) as photo_id,(SELECT round(avg(rating),1) FROM assignments WHERE worker_id=p.id AND rating IS NOT NULL) as rating,(SELECT count(*)::int FROM assignments WHERE worker_id=p.id AND rating IS NOT NULL) as reviews FROM profiles p WHERE p.role='worker' AND p.verified AND p.available ORDER BY p.created_at DESC LIMIT 100`:[];
+ const [stats]=await q`SELECT (SELECT count(*)::int FROM jobs WHERE status='open' AND starts_at>now()) AS jobs,(SELECT count(*)::int FROM profiles WHERE role='worker' AND available AND verified) AS workers`;
+ const workers=(profile?.role==='employer'||admin)?await q`SELECT p.id,p.name,p.city,p.skills,p.bio,p.available,p.verified,p.profession,p.experience_years,p.experience,p.education,p.work_locations,p.available_days,(SELECT id FROM documents WHERE owner_id=p.id AND kind='photo' ORDER BY created_at DESC LIMIT 1) as photo_id,(SELECT round(avg(rating),1) FROM assignments WHERE worker_id=p.id AND rating IS NOT NULL) as rating,(SELECT count(*)::int FROM assignments WHERE worker_id=p.id AND rating IS NOT NULL) as reviews FROM profiles p WHERE p.role='worker' AND p.verified AND p.available ORDER BY p.created_at DESC LIMIT 100`:[];
  const applications=user?await q`SELECT a.*,p.name,p.skills,p.verified,j.title FROM applications a JOIN profiles p ON p.id=a.worker_id JOIN jobs j ON j.id=a.job_id WHERE a.worker_id=${user.id} OR j.employer_id=${user.id} OR ${admin} ORDER BY a.created_at DESC LIMIT 200`:[];
- const assignments=user?await q`SELECT a.*,j.title,j.pay,j.employer_id,j.funding,p.name,e.name as company,CASE WHEN ${admin} THEN p.bank ELSE NULL END as bank,CASE WHEN ${admin} THEN p.account ELSE NULL END as account FROM assignments a JOIN jobs j ON j.id=a.job_id JOIN profiles p ON p.id=a.worker_id JOIN profiles e ON e.id=j.employer_id WHERE a.worker_id=${user.id} OR j.employer_id=${user.id} OR ${admin} ORDER BY a.created_at DESC LIMIT 200`:[];
+ const assignments=user?await q`SELECT a.*,j.title,j.pay,j.employer_id,j.funding,p.name,e.name as company,CASE WHEN ${admin} THEN coalesce(a.payout_bank,p.bank) ELSE NULL END as bank,CASE WHEN ${admin} THEN coalesce(a.payout_account,p.account) ELSE NULL END as account FROM assignments a JOIN jobs j ON j.id=a.job_id JOIN profiles p ON p.id=a.worker_id JOIN profiles e ON e.id=j.employer_id WHERE a.worker_id=${user.id} OR j.employer_id=${user.id} OR ${admin} ORDER BY a.created_at DESC LIMIT 200`:[];
  const profiles=admin?await q`SELECT * FROM profiles ORDER BY created_at DESC LIMIT 200`:[];
  const documents=user?await q`SELECT id,owner_id,kind FROM documents WHERE owner_id=${user.id} OR ${admin} ORDER BY created_at DESC`:[];
  return out({user:user?{id:user.id,name:user.name,email:user.email,emailVerified:user.emailVerified}:null,admin,profile:profile??null,jobs,workers,applications,assignments,profiles,documents,stats,contactPhone:contact?.value??'',paymentDetails:profile?.role==='employer'||admin?process.env.PAYMENT_DETAILS??'': ''});
@@ -39,24 +41,24 @@ export async function POST(req:NextRequest){try{
  rows=await q`INSERT INTO profiles(id,email,name,role,phone) VALUES(${user.id},${user.email},${name},${role},${phone}) ON CONFLICT(id) DO NOTHING RETURNING id`;
  if(!rows.length&&p)return out({ok:true});
  }else if(action==='profile'){
- const v=z.object({name:text(2,100),role:z.enum(['worker','employer']),phone:z.string().regex(/^\+?[0-9]{8,15}$/),city:text(2,80),skills:text(0,300),bio:text(0,1000),bank:text(0,100),account:text(0,50),available:z.boolean()}).parse(body);
+ const v=z.object({name:text(2,100),role:z.enum(['worker','employer']),phone:z.string().regex(/^\+?[0-9]{8,15}$/),city:text(2,80),skills:text(0,300),bio:text(0,1000),bank:text(0,100),account:text(0,50),available:z.boolean(),profession:z.enum(jobCategories).or(z.literal('')),experience_years:z.number().int().min(0).max(60),experience:text(0,2000),education:text(0,300),work_locations:text(0,300),available_days:z.array(z.enum(weekDays)).max(7)}).parse(body);
  if(p&&p.role!==v.role)return out({error:'Бүртгэлийн төрлийг өөрчлөх боломжгүй.'},400);
  if(v.role==='worker'){
- if(!v.bank||!v.account)return out({error:'Цалин авах банк, дансаа бөглөнө үү.'},400);
+ if(!v.bank||!v.account||!v.profession||!v.work_locations||!v.available_days.length)return out({error:'Мэргэжил, ажиллах байршил, боломжтой өдрүүд болон цалин авах дансаа бөглөнө үү.'},400);
  const [d]=await q`SELECT count(DISTINCT kind)::int AS n FROM documents WHERE owner_id=${user.id}`;
  if(d.n<3)return out({error:'Цээж зураг, үнэмлэхний урд болон арын зургийг оруулна уу.'},400);}
- rows=await q`INSERT INTO profiles(id,email,name,role,phone,city,skills,bio,bank,account,available) VALUES(${user.id},${user.email},${v.name},${v.role},${v.phone},${v.city},${v.skills},${v.bio},${v.bank},${v.account},${v.available}) ON CONFLICT(id) DO UPDATE SET name=excluded.name,phone=excluded.phone,city=excluded.city,skills=excluded.skills,bio=excluded.bio,bank=excluded.bank,account=excluded.account,available=excluded.available,verified=CASE WHEN profiles.name<>excluded.name THEN false ELSE profiles.verified END RETURNING id`;
+ rows=await q`INSERT INTO profiles(id,email,name,role,phone,city,skills,bio,bank,account,available,profession,experience_years,experience,education,work_locations,available_days) VALUES(${user.id},${user.email},${v.name},${v.role},${v.phone},${v.city},${v.skills},${v.bio},${v.bank},${v.account},${v.available},${v.profession},${v.experience_years},${v.experience},${v.education},${v.work_locations},${v.available_days}) ON CONFLICT(id) DO UPDATE SET name=excluded.name,phone=excluded.phone,city=excluded.city,skills=excluded.skills,bio=excluded.bio,bank=excluded.bank,account=excluded.account,available=excluded.available,profession=excluded.profession,experience_years=excluded.experience_years,experience=excluded.experience,education=excluded.education,work_locations=excluded.work_locations,available_days=excluded.available_days,verified=CASE WHEN profiles.name<>excluded.name THEN false ELSE profiles.verified END RETURNING id`;
  }else if(action==='availability'){
  if(p?.role!=='worker')return out({error:'Ажилтны эрх шаардлагатай.'},403);
- const available=z.boolean().parse(body.available);rows=await q`UPDATE profiles SET available=${available} WHERE id=${user.id} RETURNING id`;
+ const available=z.boolean().parse(body.available);if(available&&(!p.profession||!p.work_locations||!p.available_days?.length))return out({error:'Эхлээд CV-ийн мэргэжил, байршил, өдрүүдээ бөглөнө үү.'},400);rows=await q`UPDATE profiles SET available=${available} WHERE id=${user.id} RETURNING id`;
  }else if(action==='job'){
  if(p?.role!=='employer')return out({error:'Ажил олгогчийн эрх шаардлагатай.'},403);
  if(!p.phone)return out({error:'Эхлээд профайлын утасны дугаараа бөглөнө үү.'},400);
- const v=z.object({title:text(4,120),description:text(15,3000),category:z.enum(['Үйлчилгээ','Худалдаа','Хүргэлт','Оффис','Арга хэмжээ','Бусад']),location:text(3,200),starts_at:z.string().datetime({offset:true}),hours:z.number().int().min(1).max(24),pay:z.number().int().min(1000).max(10000000)}).parse(body);
+ const v=z.object({title:text(4,120),description:text(15,3000),category:z.enum(jobCategories),location:text(3,200),starts_at:z.string().datetime({offset:true}),hours:z.number().int().min(1).max(24),pay:z.number().int().min(1000).max(10000000)}).parse(body);
  if(new Date(v.starts_at).getTime()<Date.now())return out({error:'Эхлэх цаг ирээдүйд байх ёстой.'},400);
  rows=await q`INSERT INTO jobs(id,employer_id,title,description,category,location,starts_at,hours,pay) VALUES(${crypto.randomUUID()},${user.id},${v.title},${v.description},${v.category},${v.location},${v.starts_at},${v.hours},${v.pay}) RETURNING id`;
  }else if(action==='apply'){
- if(p?.role!=='worker'||!p.verified||!p.available)return out({error:'Баталгаажсан, ажил хийх боломжтой ажилтан хүсэлт илгээнэ.'},403);
+ if(p?.role!=='worker'||!p.verified||!p.available||!p.profession||!p.bank||!p.account||!p.available_days?.length)return out({error:'Баталгаажсан, ажил хийх боломжтой ажилтан хүсэлт илгээнэ.'},403);
  const id=uuid.parse(body.id);rows=await q`INSERT INTO applications(id,job_id,worker_id) SELECT ${crypto.randomUUID()},id,${user.id} FROM jobs WHERE id=${id} AND status='open' AND starts_at>now() ON CONFLICT(job_id,worker_id) DO NOTHING RETURNING id`;
  }else if(action==='report-deposit'){
  const id=uuid.parse(body.id),ref=text(3,200).parse(body.reference);
@@ -64,15 +66,15 @@ export async function POST(req:NextRequest){try{
  rows=await q`UPDATE jobs SET funding='reported',deposit_ref=${ref} WHERE id=${id} AND employer_id=${user.id} AND funding='pending' RETURNING id`;
  }else if(action==='select'){
  const id=uuid.parse(body.id);
- rows=await q`WITH chosen AS (SELECT a.job_id,a.worker_id FROM applications a JOIN jobs j ON j.id=a.job_id JOIN profiles p ON p.id=a.worker_id WHERE a.id=${id} AND j.employer_id=${user.id} AND j.funding='confirmed' AND j.status='open' AND p.verified AND p.available), added AS (INSERT INTO assignments(id,job_id,worker_id) SELECT ${crypto.randomUUID()},job_id,worker_id FROM chosen ON CONFLICT(job_id) DO NOTHING RETURNING job_id) UPDATE jobs SET status='assigned' WHERE id IN(SELECT job_id FROM added) RETURNING id`;
+ rows=await chooseWorker(q,user.id,id,crypto.randomUUID());
  }else if(action==='invite'){
  const id=uuid.parse(body.id),workerId=text().parse(body.workerId);
- rows=await q`WITH chosen AS (SELECT j.id FROM jobs j,profiles p WHERE j.id=${id} AND j.employer_id=${user.id} AND j.funding='confirmed' AND j.status='open' AND p.id=${workerId} AND p.role='worker' AND p.verified AND p.available),added AS(INSERT INTO assignments(id,job_id,worker_id) SELECT ${crypto.randomUUID()},id,${workerId} FROM chosen ON CONFLICT(job_id) DO NOTHING RETURNING job_id) UPDATE jobs SET status='assigned' WHERE id IN(SELECT job_id FROM added) RETURNING id`;
+ rows=await q`WITH chosen AS (SELECT j.id FROM jobs j,profiles p WHERE j.id=${id} AND j.employer_id=${user.id} AND j.funding='confirmed' AND j.status='open' AND j.starts_at>now() AND p.id=${workerId} AND p.role='worker' AND p.verified AND p.available),added AS(INSERT INTO assignments(id,job_id,worker_id) SELECT ${crypto.randomUUID()},id,${workerId} FROM chosen ON CONFLICT(job_id) DO NOTHING RETURNING job_id) UPDATE jobs SET status='assigned' WHERE id IN(SELECT job_id FROM added) RETURNING id`;
  }else if(action==='finish'){
- const id=uuid.parse(body.id);rows=await q`UPDATE assignments a SET status='submitted' FROM jobs j WHERE a.id=${id} AND a.worker_id=${user.id} AND a.status='selected' AND j.id=a.job_id AND j.funding='confirmed' RETURNING a.id`;
+ const id=uuid.parse(body.id);rows=await finishWork(q,user.id,id);
  }else if(action==='review'){
  const id=uuid.parse(body.id),rating=z.number().int().min(1).max(5).parse(body.rating),review=text(0,1000).parse(body.review);
- rows=await q`UPDATE assignments a SET status='approved',rating=${rating},review=${review} FROM jobs j WHERE a.id=${id} AND j.id=a.job_id AND j.employer_id=${user.id} AND a.status='submitted' AND j.funding='confirmed' RETURNING a.id`;
+ rows=await reviewWork(q,user.id,id,rating,review);
  }else if(action==='verify'){
  if(!admin)return out({error:'Админы эрх шаардлагатай.'},403);const id=text().parse(body.id),verified=z.boolean().parse(body.verified);
  rows=await q`UPDATE profiles SET verified=${verified} WHERE id=${id} AND role='worker' AND (NOT ${verified} OR (SELECT count(DISTINCT kind) FROM documents WHERE owner_id=${id})=3) RETURNING id`;
@@ -80,7 +82,7 @@ export async function POST(req:NextRequest){try{
  if(!admin)return out({error:'Админы эрх шаардлагатай.'},403);const id=uuid.parse(body.id);rows=await q`UPDATE jobs SET funding='confirmed' WHERE id=${id} AND funding='reported' RETURNING id`;
  }else if(action==='pay'){
  if(!admin)return out({error:'Админы эрх шаардлагатай.'},403);const id=uuid.parse(body.id),ref=text(3,200).parse(body.reference);
- rows=await q`WITH paid AS (UPDATE assignments a SET status='paid',payout_ref=${ref},paid_at=now() FROM jobs j WHERE a.id=${id} AND a.status='approved' AND a.job_id=j.id AND j.funding='confirmed' RETURNING a.job_id,a.id) UPDATE jobs SET status='closed' WHERE id IN(SELECT job_id FROM paid) RETURNING id`;
+ rows=await recordPayout(q,id,ref);
  }else return out({error:'Танигдаагүй үйлдэл.'},400);
  if(!rows.length)return out({error:'Үйлдэл хийгдсэнгүй. Төлөв өөрчлөгдсөн эсвэл шаардлага хангаагүй байна.'},409);
  await q`INSERT INTO audit_events(actor_id,action,target) VALUES(${user.id},${action},${String(body.id??user.id)})`;

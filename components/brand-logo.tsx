@@ -1,0 +1,1 @@
+export default function BrandLogo(){return <span className="brand-identity"><img src="/ajilgo-logo.jpg" className="brand-image" width={58} height={58} alt="AjilGo лого"/><span className="brand-word">Ajil<span>Go</span></span></span>;}
