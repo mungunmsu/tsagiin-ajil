@@ -34,3 +34,5 @@ Vercel дээр Next.js preset, Node 24, `npm ci`, `npm run build` ашигла�
 `npm run verify:data` нь жинхэнэ Postgres дээр ажлын урсгалын нэг transaction туршилт явуулна. Туршилтын мөрүүд commit-ээс өмнө устдаг; алдаанд бүх transaction rollback хийнэ. Баталгаажаагүй урьдчилгаа, буруу ажилтан/ажил олгогч, эрт болон давхар олголт, олголтын дансны snapshot-ийг шалгана.
 
 PWA нь PNG icon, manifest, service worker, суулгах заавар, offline fallback-тай. API, CV, үнэмлэх, цалингийн мэдээллийг offline cache-д хадгалахгүй. Утасны аппын дэлгүүрт нийтлэх Android/iOS native апп энэ хувилбарын хэсэг биш.
+
+Administrator access: ADMIN_USER_IDS is a server-only comma-separated allowlist of exact Neon Auth user IDs granted by the operator. ADMIN_EMAILS remains a separate allowlist requiring verified email ownership. Names and client-submitted profile roles cannot grant administrator access. Scope account grants to Production unless a separate environment is explicitly authorized.
