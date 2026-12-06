@@ -54,9 +54,9 @@ export async function POST(req:NextRequest){try{
  }else if(action==='job'){
  if(p?.role!=='employer')return out({error:'Ажил олгогчийн эрх шаардлагатай.'},403);
  if(!p.phone)return out({error:'Эхлээд профайлын утасны дугаараа бөглөнө үү.'},400);
- const v=z.object({title:text(4,120),description:text(15,3000),category:z.enum(jobCategories),location:text(3,200),starts_at:z.string().datetime({offset:true}),hours:z.number().int().min(1).max(24),pay:z.number().int().min(1000).max(10000000)}).parse(body);
+ const v=z.object({title:text(4,120),description:text(15,3000),category:z.enum(jobCategories),experience_required:z.number().int().min(0).max(60),location:text(3,200),starts_at:z.string().datetime({offset:true}),hours:z.number().int().min(1).max(24),pay:z.number().int().min(1000).max(10000000)}).parse(body);
  if(new Date(v.starts_at).getTime()<Date.now())return out({error:'Эхлэх цаг ирээдүйд байх ёстой.'},400);
- rows=await q`INSERT INTO jobs(id,employer_id,title,description,category,location,starts_at,hours,pay) VALUES(${crypto.randomUUID()},${user.id},${v.title},${v.description},${v.category},${v.location},${v.starts_at},${v.hours},${v.pay}) RETURNING id`;
+ rows=await q`INSERT INTO jobs(id,employer_id,title,description,category,location,starts_at,hours,pay,experience_required) VALUES(${crypto.randomUUID()},${user.id},${v.title},${v.description},${v.category},${v.location},${v.starts_at},${v.hours},${v.pay},${v.experience_required}) RETURNING id`;
  }else if(action==='apply'){
  if(p?.role!=='worker'||!p.verified||!p.available||!p.profession||!p.bank||!p.account||!p.available_days?.length)return out({error:'Баталгаажсан, ажил хийх боломжтой ажилтан хүсэлт илгээнэ.'},403);
  const id=uuid.parse(body.id);rows=await q`INSERT INTO applications(id,job_id,worker_id) SELECT ${crypto.randomUUID()},id,${user.id} FROM jobs WHERE id=${id} AND status='open' AND starts_at>now() ON CONFLICT(job_id,worker_id) DO NOTHING RETURNING id`;

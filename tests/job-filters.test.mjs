@@ -1,0 +1,10 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {dayInUlaanbaatar,filterJobs} from '../lib/job-filters.mjs';
+const now=Date.parse('2026-12-05T17:00:00Z');
+const jobs=[{id:'a',title:'Өрлөгчин авна',description:'Туслах ажилтан',company:'Баг А',category:'Өрлөгчин',location:'Улаанбаатар, Баянзүрх',starts_at:'2026-12-06T01:00:00Z',pay:120000,status:'open',experience_required:0},{id:'b',title:'Гагнуурчин авна',description:'Аргон гагнуур',company:'Баг Б',category:'Гагнуурчин',location:'Дархан',starts_at:'2026-12-07T01:00:00Z',pay:180000,status:'open',experience_required:3},{id:'c',title:'Хуучин ажил',description:'',company:'Баг В',category:'Өрлөгчин',location:'Улаанбаатар',starts_at:'2026-12-04T01:00:00Z',pay:80000,status:'closed',experience_required:null}];
+test('today uses Ulaanbaatar date across UTC midnight',()=>{assert.equal(dayInUlaanbaatar(now),'2026-12-06');assert.deepEqual(filterJobs(jobs,{today:true,now}).map(j=>j.id),['a']);});
+test('category, city and district work together',()=>{assert.deepEqual(filterJobs(jobs,{category:'Өрлөгчин',city:'Улаанбаатар',district:'баянзүрх',now}).map(j=>j.id),['a']);});
+test('experience unspecified is not treated as no experience',()=>{assert.deepEqual(filterJobs(jobs,{noExperience:true,savedOnly:true,savedIds:['a','c'],now}).map(j=>j.id),['a']);});
+test('saved jobs retain closed listings but ordinary feed hides them',()=>{assert.deepEqual(filterJobs(jobs,{savedOnly:true,savedIds:['c'],now}).map(j=>j.id),['c']);assert.equal(filterJobs(jobs,{now}).some(j=>j.id==='c'),false);});
+test('pay sort does not mutate original input',()=>{assert.deepEqual(filterJobs(jobs,{sort:'pay',minPay:100000,now}).map(j=>j.id),['b','a']);assert.equal(jobs[0].id,'a');});
